@@ -125,6 +125,7 @@ def mock_dashboard_services():
 def mock_report_services():
     patchers = [
         patch("app.routes.reports.report_service", spec=True),
+        patch("app.routes.reports.distribution_report_service", spec=True),
         patch("app.routes.reports.dashboard_service", spec=True),
         patch("app.routes.reports.log_business_activity", new=AsyncMock()),
         patch("app.routes.reports.list_vault_documents", new=AsyncMock()),
