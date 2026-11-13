@@ -41,9 +41,16 @@ async def get_scope_users(user: Dict[str, Any]) -> Dict[str, list]:
                 params
             )).mappings().all()
         elif role == "sub_distributor":
+            scope_ids = sorted(await _get_descendant_user_ids(session, user_id))
+            if scope_ids:
+                params = {f"id{i}": sid for i, sid in enumerate(scope_ids)}
+                placeholders = ",".join([f":id{i}" for i in range(len(scope_ids))])
+            else:
+                params = {"id0": ""}
+                placeholders = ":id0"
             rows = (await session.execute(
-                text("SELECT id, email, name, role, COALESCE(parent_id, '') AS parent_id FROM users WHERE (role = 'cluster' AND parent_id = :pid1) OR (role = 'operator' AND parent_id IN (SELECT id FROM users WHERE role = 'cluster' AND parent_id = :pid2)) ORDER BY role, name"),
-                {"pid1": int(user_id), "pid2": int(user_id)}
+                text(f"SELECT id, email, name, role, COALESCE(parent_id, '') AS parent_id FROM users WHERE role IN ('cluster', 'operator') AND id IN ({placeholders}) ORDER BY role, name"),
+                params
             )).mappings().all()
         elif role == "cluster":
             rows = (await session.execute(
