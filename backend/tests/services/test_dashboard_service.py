@@ -10,6 +10,7 @@ from app.services.dashboard_service import (
     _shift_months,
     _resolve_scope_root_for_sub_distribution_manager,
     get_advanced_dashboard_metrics,
+    get_distribution_device_analytics,
 )
 
 
@@ -132,3 +133,31 @@ class TestGetAdvancedDashboardMetrics:
         user = {"_id": "99", "role": "unknown_role"}
         result = await get_advanced_dashboard_metrics(user)
         assert result == {"kpis": {}, "charts": {}, "alerts": [], "reliability": {"summary": {}, "trend": []}}
+
+
+class TestGetDistributionDeviceAnalytics:
+    async def test_delegates_to_distribution_report_service(self, monkeypatch):
+        from app.services.dashboard_service import analytics
+
+        expected = {
+            "global": {"sent_total": 12, "sent_confirmed": 9, "sent_awaiting": 3},
+            "device_type_summary": [],
+        }
+        calls = {}
+
+        async def fake_report_data(start_date=None, end_date=None):
+            calls["start_date"] = start_date
+            calls["end_date"] = end_date
+            return expected
+
+        monkeypatch.setattr(
+            analytics.distribution_report_service,
+            "get_distribution_report_data",
+            fake_report_data,
+        )
+        invalidate_cache()
+
+        result = await get_distribution_device_analytics("2026-01-01", "2026-01-31")
+
+        assert result == expected
+        assert calls == {"start_date": "2026-01-01", "end_date": "2026-01-31"}
