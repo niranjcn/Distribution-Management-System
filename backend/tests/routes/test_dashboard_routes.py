@@ -330,29 +330,29 @@ class TestDashboardDistributionDeviceAnalytics:
 
         dash_mod.dashboard_service.get_distribution_device_analytics = AsyncMock(
             return_value={
-                "sent_by_type": [{"device_type": "ONT", "total": 10}],
-                "total_sent": 10,
-                "remaining_available": 5,
+                "global": {"sent_total": 10, "sent_confirmed": 6, "sent_awaiting": 4},
+                "device_type_summary": [{"device_type": "ONT", "sent_total": 10}],
+                "sub_distributors": [],
             }
         )
 
         resp = client.get(self.ANALYTICS_URL)
 
         assert resp.status_code == 200
-        assert resp.json()["data"]["total_sent"] == 10
+        assert resp.json()["data"]["global"]["sent_total"] == 10
 
     def test_manager_can_access(self, client, mock_dashboard_services, set_role):
         import app.routes.dashboard as dash_mod
 
         dash_mod.dashboard_service.get_distribution_device_analytics = AsyncMock(
-            return_value={"total_sent": 3}
+            return_value={"global": {"sent_total": 3}}
         )
         set_role("manager")
 
         resp = client.get(self.ANALYTICS_URL)
 
         assert resp.status_code == 200
-        assert resp.json()["data"]["total_sent"] == 3
+        assert resp.json()["data"]["global"]["sent_total"] == 3
 
     def test_operator_forbidden(self, client, mock_dashboard_services, set_role):
         import app.routes.dashboard as dash_mod
