@@ -317,11 +317,20 @@ async def get_distributions(
     search_by: Optional[str] = Query("all"),
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    source: Optional[str] = None,
     include_device_ids: bool = Query(False),
     current_user: dict = Depends(get_current_user)
 ):
     """Get all distributions with pagination and filters"""
     try:
+        normalized_source = (source or "").strip().lower() or None
+        if normalized_source == "all":
+            normalized_source = None
+        if normalized_source is not None and normalized_source not in {"pdic", "non_pdic"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="source must be one of: pdic, non_pdic",
+            )
         result = await distribution_service.get_distributions(
             page=page,
             page_size=page_size,
@@ -332,6 +341,7 @@ async def get_distributions(
             search_by=search_by,
             start_date=start_date,
             end_date=end_date,
+            source=normalized_source,
             include_device_ids=include_device_ids,
         )
 
