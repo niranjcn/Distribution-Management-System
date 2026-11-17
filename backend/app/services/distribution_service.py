@@ -512,6 +512,7 @@ async def get_distributions(
     current_user: Optional[Dict[str, Any]] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    source: Optional[str] = None,
     include_device_ids: bool = False,
 ) -> Dict[str, Any]:
     async with async_session_factory() as session:
@@ -527,6 +528,15 @@ async def get_distributions(
         if to_user_id:
             conditions.append("to_user_id = :to_user_id")
             params["to_user_id"] = to_user_id
+        normalized_source = str(source or "").strip().lower()
+        if normalized_source == "pdic":
+            conditions.append(
+                "LOWER(COALESCE(from_user_type, '')) IN ('pdic_staff', 'noc')"
+            )
+        elif normalized_source == "non_pdic":
+            conditions.append(
+                "LOWER(COALESCE(from_user_type, '')) NOT IN ('pdic_staff', 'noc')"
+            )
 
         scope_ids = await _get_distribution_scope_user_ids(session, current_user) if current_user else None
         if scope_ids is not None:
