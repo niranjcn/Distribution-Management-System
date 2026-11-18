@@ -31,6 +31,40 @@ class TestGetDistributions:
         assert "pagination" in body
         assert len(body["data"]) == 2
 
+    def test_source_filter_is_forwarded(self, client, mock_distribution_services):
+        import app.routes.distributions as mod
+
+        service_mock = AsyncMock(return_value=self._fake_distribution_list())
+        mod.distribution_service.get_distributions = service_mock
+
+        resp = client.get(self.URL, params={"source": "pdic"})
+
+        assert resp.status_code == 200
+        assert service_mock.await_args.kwargs["source"] == "pdic"
+
+    def test_all_source_is_normalized_to_no_filter(self, client, mock_distribution_services):
+        import app.routes.distributions as mod
+
+        service_mock = AsyncMock(return_value=self._fake_distribution_list())
+        mod.distribution_service.get_distributions = service_mock
+
+        resp = client.get(self.URL, params={"source": "ALL"})
+
+        assert resp.status_code == 200
+        assert service_mock.await_args.kwargs["source"] is None
+
+    def test_invalid_source_returns_400(self, client, mock_distribution_services):
+        import app.routes.distributions as mod
+
+        service_mock = AsyncMock(return_value=self._fake_distribution_list())
+        mod.distribution_service.get_distributions = service_mock
+
+        resp = client.get(self.URL, params={"source": "bogus"})
+
+        assert resp.status_code == 400
+        assert "source" in resp.json()["detail"].lower()
+        service_mock.assert_not_awaited()
+
     def test_unauthenticated_returns_401(self, client, test_app):
         from app.middleware.auth_middleware import get_current_user
 
