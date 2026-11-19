@@ -691,32 +691,24 @@ async def _load_and_validate_recipient(
 
     if from_role == "sub_distribution_manager":
         if to_role == "cluster":
-            if int(to_user.get("parent_id", 0)) != from_user_id:
+            if int(to_user.get("parent_id") or 0) != from_user_id:
                 raise ValueError("You can only distribute to clusters directly under your account")
         elif to_role == "operator":
-            parent_cluster = (await session.execute(
-                text("SELECT * FROM users WHERE id = :id"), {"id": int(to_user.get("parent_id") or 0)}
-            )).mappings().first()
-            if not parent_cluster:
-                raise ValueError("Operator's cluster not found")
-            parent_cluster = dict(parent_cluster)
-            if int(parent_cluster.get("parent_id", 0)) != from_user_id:
+            to_root = await _resolve_sub_distribution_root_id(session, to_user)
+            from_root = await _resolve_sub_distribution_root_id(session, from_user)
+            if not from_root or to_root != from_root:
                 raise ValueError("You can only distribute to operators within your sub-distribution manager chain")
         else:
             raise ValueError("Sub distribution managers can only distribute to clusters or operators")
 
     elif from_role == "sub_distributor":
         if to_role == "cluster":
-            if int(to_user.get("parent_id", 0)) != from_user_id:
+            if int(to_user.get("parent_id") or 0) != from_user_id:
                 raise ValueError("You can only distribute to clusters directly under your account")
         elif to_role == "operator":
-            parent_cluster = (await session.execute(
-                text("SELECT * FROM users WHERE id = :id"), {"id": int(to_user.get("parent_id") or 0)}
-            )).mappings().first()
-            if not parent_cluster:
-                raise ValueError("Operator's cluster not found")
-            parent_cluster = dict(parent_cluster)
-            if int(parent_cluster.get("parent_id", 0)) != from_user_id:
+            to_root = await _resolve_sub_distribution_root_id(session, to_user)
+            from_root = await _resolve_sub_distribution_root_id(session, from_user)
+            if not from_root or to_root != from_root:
                 raise ValueError("You can only distribute to operators within your sub-distribution")
         else:
             raise ValueError("Sub-distributors can only distribute to clusters or operators")
@@ -729,26 +721,21 @@ async def _load_and_validate_recipient(
         if not branch_id:
             branch_id = int(from_user.get("parent_id") or 0)
         if to_role == "cluster":
-            if branch_id and int(to_user.get("parent_id", 0)) != branch_id:
+            if branch_id and int(to_user.get("parent_id") or 0) != branch_id:
                 raise ValueError("You can only distribute to clusters directly under your sub distribution")
-            if not branch_id and int(to_user.get("parent_id", 0)) != from_user_id:
+            if not branch_id and int(to_user.get("parent_id") or 0) != from_user_id:
                 raise ValueError("You can only distribute to clusters directly under your sub distribution")
         elif to_role == "operator":
-            parent_cluster = (await session.execute(
-                text("SELECT * FROM users WHERE id = :id"), {"id": int(to_user.get("parent_id") or 0)}
-            )).mappings().first()
-            if not parent_cluster:
-                raise ValueError("Operator's cluster not found")
-            parent_cluster = dict(parent_cluster)
             owner_id = branch_id if branch_id else from_user_id
-            if int(parent_cluster.get("parent_id", 0)) != owner_id:
+            to_root = await _resolve_sub_distribution_root_id(session, to_user)
+            if not to_root or to_root != owner_id:
                 raise ValueError("You can only distribute to operators within your sub distribution")
         else:
             raise ValueError("Sub distribution employees can only distribute to clusters or operators")
 
     elif from_role == "cluster":
         if to_role == "operator":
-            if int(to_user.get("parent_id", 0)) != from_user_id:
+            if int(to_user.get("parent_id") or 0) != from_user_id:
                 raise ValueError("You can only distribute to operators directly under your cluster")
         else:
             raise ValueError("Clusters can only distribute to operators")
