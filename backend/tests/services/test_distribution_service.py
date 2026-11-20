@@ -11,6 +11,9 @@ class _FakeMappings:
     def all(self):
         return self._rows
 
+    def first(self):
+        return self._rows[0] if self._rows else None
+
 
 class _FakeResult:
     def __init__(self, rows):
@@ -327,3 +330,89 @@ class TestGetDistributionsLightweight:
         result, _ = await _run_list(self._rows(), 5)
 
         assert result["pagination"]["total"] == 5
+
+
+def _build_recipient_session(users_by_id):
+    def execute(statement, params=None):
+        sql = str(statement)
+        if "FROM users WHERE id" in sql:
+            row = users_by_id.get(int((params or {}).get("id", 0)))
+            return _FakeResult([row] if row else [])
+        return _FakeResult([])
+
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=execute)
+    return session
+
+
+class TestRecipientOperatorScope:
+    async def test_sub_distributor_can_distribute_to_operator_directly_under_them(self):
+        sub_distributor = {"id": 100, "role": "sub_distributor", "name": "SubDist", "parent_id": None}
+        operator = {"id": 200, "role": "operator", "name": "Operator A", "parent_id": 100}
+        session = _build_recipient_session({100: sub_distributor, 200: operator})
+
+        result = await distribution_service._load_and_validate_recipient(
+            session,
+            distribution_service.DistributionCreate(to_user_id="200", device_ids=["1"]),
+            sub_distributor,
+        )
+
+        assert result["id"] == 200
+
+    async def test_sub_distributor_can_distribute_to_operator_under_cluster(self):
+        sub_distributor = {"id": 100, "role": "sub_distributor", "name": "SubDist", "parent_id": None}
+        cluster = {"id": 150, "role": "cluster", "name": "Cluster", "parent_id": 100}
+        operator = {"id": 200, "role": "operator", "name": "Operator A", "parent_id": 150}
+        session = _build_recipient_session({100: sub_distributor, 150: cluster, 200: operator})
+
+        result = await distribution_service._load_and_validate_recipient(
+            session,
+            distribution_service.DistributionCreate(to_user_id="200", device_ids=["1"]),
+            sub_distributor,
+        )
+
+        assert result["id"] == 200
+
+    async def test_sub_distributor_cannot_distribute_to_operator_in_another_sub_distribution(self):
+        sub_distributor = {"id": 100, "role": "sub_distributor", "name": "SubDist", "parent_id": None}
+        other_sub_distributor = {"id": 300, "role": "sub_distributor", "name": "Other SubDist", "parent_id": None}
+        operator = {"id": 200, "role": "operator", "name": "Operator A", "parent_id": 300}
+        session = _build_recipient_session(
+            {100: sub_distributor, 200: operator, 300: other_sub_distributor}
+        )
+
+        with pytest.raises(ValueError, match="within your sub-distribution"):
+            await distribution_service._load_and_validate_recipient(
+                session,
+                distribution_service.DistributionCreate(to_user_id="200", device_ids=["1"]),
+                sub_distributor,
+            )
+
+    async def test_sub_distribution_manager_can_distribute_to_operator_under_cluster(self):
+        manager = {"id": 20, "role": "sub_distribution_manager", "name": "SDM", "parent_id": 100}
+        sub_distributor = {"id": 100, "role": "sub_distributor", "name": "SubDist", "parent_id": None}
+        cluster = {"id": 150, "role": "cluster", "name": "Cluster", "parent_id": 100}
+        operator = {"id": 200, "role": "operator", "name": "Operator A", "parent_id": 150}
+        session = _build_recipient_session(
+            {20: manager, 100: sub_distributor, 150: cluster, 200: operator}
+        )
+
+        result = await distribution_service._load_and_validate_recipient(
+            session,
+            distribution_service.DistributionCreate(to_user_id="200", device_ids=["1"]),
+            manager,
+        )
+
+        assert result["id"] == 200
+
+    async def test_cluster_with_null_parent_is_rejected_not_crashing(self):
+        sub_distributor = {"id": 100, "role": "sub_distributor", "name": "SubDist", "parent_id": None}
+        cluster = {"id": 150, "role": "cluster", "name": "Cluster", "parent_id": None}
+        session = _build_recipient_session({100: sub_distributor, 150: cluster})
+
+        with pytest.raises(ValueError, match="directly under your account"):
+            await distribution_service._load_and_validate_recipient(
+                session,
+                distribution_service.DistributionCreate(to_user_id="150", device_ids=["1"]),
+                sub_distributor,
+            )
