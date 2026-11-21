@@ -895,14 +895,17 @@ async def _get_hierarchy_stats(session, user_id: str, user_role: str) -> Dict[st
     subordinate_count = 0
     if user_role == "sub_distributor":
         ct_q = text("""
+            WITH RECURSIVE descendants AS (
+                SELECT id, role FROM users WHERE parent_id = :uid
+                UNION ALL
+                SELECT u.id, u.role FROM users u
+                INNER JOIN descendants d ON u.parent_id = d.id
+            )
             SELECT COUNT(*) FROM devices d
-            JOIN users u ON d.current_holder_id = u.id
-            WHERE (u.parent_id = :uid AND u.role = 'cluster')
-               OR (u.role = 'operator' AND u.parent_id IN (
-                   SELECT id FROM users WHERE parent_id = :uid2 AND role = 'cluster'
-               ))
+            JOIN descendants s ON d.current_holder_id = s.id
+            WHERE s.role IN ('cluster', 'operator')
         """)
-        subordinate_count = (await session.execute(ct_q, {"uid": uid, "uid2": uid})).scalar()
+        subordinate_count = (await session.execute(ct_q, {"uid": uid})).scalar()
     elif user_role == "sub_distribution_manager":
         mgr_q2 = text("SELECT parent_id FROM users WHERE id = :uid")
         mgr_row2 = (await session.execute(mgr_q2, {"uid": uid})).mappings().first()
