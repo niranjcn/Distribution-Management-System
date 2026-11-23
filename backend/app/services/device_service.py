@@ -1189,11 +1189,12 @@ async def _build_scope_id_sets(session, user_id: str, user_role: str) -> tuple:
 
     if user_role == "sub_distributor":
         chain_ids = list((await session.execute(text(
-            "SELECT id FROM users WHERE parent_id = :uid AND role = 'cluster' "
-            "UNION "
-            "SELECT op.id FROM users op "
-            "INNER JOIN users cl ON op.parent_id = cl.id "
-            "WHERE cl.parent_id = :uid AND op.role = 'operator'"
+            "WITH RECURSIVE descendants AS ("
+            "  SELECT id FROM users WHERE parent_id = :uid"
+            "  UNION ALL"
+            "  SELECT u.id FROM users u "
+            "  INNER JOIN descendants d ON u.parent_id = d.id"
+            ") SELECT id FROM descendants"
         ), {"uid": uid})).scalars().all())
     elif user_role == "sub_distribution_manager":
         mgr_row = (await session.execute(
