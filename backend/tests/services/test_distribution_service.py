@@ -416,3 +416,57 @@ class TestRecipientOperatorScope:
                 distribution_service.DistributionCreate(to_user_id="150", device_ids=["1"]),
                 sub_distributor,
             )
+
+
+def _build_recording_list_session():
+    calls = []
+
+    def execute(statement, params=None):
+        sql = str(statement)
+        calls.append((sql, dict(params or {})))
+        if "COUNT" in sql:
+            return _ScalarResult(0)
+        return _FakeResult([])
+
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=execute)
+    session.close = AsyncMock()
+    return session, calls
+
+
+async def _run_source_filtered_list(source):
+    session, calls = _build_recording_list_session()
+    cm = AsyncMock()
+    cm.__aenter__.return_value = session
+    cm.__aexit__.return_value = None
+    session_factory = MagicMock(return_value=cm)
+
+    with patch.object(distribution_service, "async_session_factory", session_factory):
+        result = await distribution_service.get_distributions(
+            current_user={"id": 1, "role": "manager"},
+            source=source,
+        )
+
+    return result, calls
+
+
+class TestDistributionSourceFilter:
+    async def test_pdic_source_filters_on_pdic_sender_types(self):
+        result, calls = await _run_source_filtered_list("pdic")
+
+        assert result["pagination"]["total"] == 0
+        assert len(calls) == 2
+        for sql, _ in calls:
+            assert "LOWER(COALESCE(from_user_type, '')) IN ('pdic_staff', 'noc')" in sql
+
+    async def test_non_pdic_source_excludes_pdic_sender_types(self):
+        _, calls = await _run_source_filtered_list("non_pdic")
+
+        for sql, _ in calls:
+            assert "LOWER(COALESCE(from_user_type, '')) NOT IN ('pdic_staff', 'noc')" in sql
+
+    async def test_no_source_adds_no_sender_type_condition(self):
+        _, calls = await _run_source_filtered_list(None)
+
+        for sql, _ in calls:
+            assert "from_user_type" not in sql
