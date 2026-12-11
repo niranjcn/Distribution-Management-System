@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { usePWA } from '../hooks/usePWA';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
 import {
@@ -18,34 +19,29 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
   const { login } = useAuth();
+  const { installable, installed, promptInstall } = usePWA();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (window.matchMedia('(display-mode: standalone)').matches) {
       setIsStandalone(true);
     }
-
-    const handler = (e) => {
-      e.preventDefault();
-      setInstallPrompt(e);
-    };
-
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  const handleInstall = () => {
-    if (installPrompt) {
-      installPrompt.prompt();
-      installPrompt.userChoice.then(() => setInstallPrompt(null));
+  const handleInstall = async () => {
+    if (!installable) {
+      setShowHelp(true);
       return;
     }
-    setShowHelp(true);
+    setShowHelp(false);
+    const result = await promptInstall();
+    if (!result) {
+      setShowHelp(true);
+    }
   };
 
   const handleSubmit = async (e) => {
