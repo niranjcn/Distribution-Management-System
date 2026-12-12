@@ -204,7 +204,7 @@ const Login = () => {
               )}
             </button>
 
-            {!isStandalone && (
+            {!isStandalone && !installed && (
               <div className="pt-4 border-t border-gray-100">
                 <button
                   type="button"
