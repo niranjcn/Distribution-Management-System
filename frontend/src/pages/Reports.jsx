@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import Card from '../components/ui/Card';
+import DownloadDistributionReportButton from '../components/ui/DownloadDistributionReportButton';
 import { reportsAPI } from '../services/api';
 import { useNotifications } from '../context/NotificationContext';
 import { 
@@ -215,6 +216,7 @@ const Reports = () => {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-800">Reports & Analytics</h1>
           <p className="text-gray-500 mt-1">View system statistics and generate reports</p>
         </div>
+        <DownloadDistributionReportButton />
       </div>
 
       {/* Filters */}
