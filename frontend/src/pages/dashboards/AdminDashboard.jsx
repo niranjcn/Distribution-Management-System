@@ -8,6 +8,7 @@ import HierarchySelector from '../../components/dashboard/HierarchySelector';
 import UserKpiSection from '../../components/dashboard/UserKpiSection';
 import DashboardStatCards from '../../components/dashboard/DashboardStatCards';
 import DistribAnalyticsCards from '../../components/dashboard/DistribAnalyticsCards';
+import SubDistributorBreakdown from '../../components/dashboard/SubDistributorBreakdown';
 import DeviceCharts from '../../components/dashboard/DeviceCharts';
 import RecentUsersList from '../../components/dashboard/RecentUsersList';
 import RecentDefectsList from '../../components/dashboard/RecentDefectsList';
@@ -126,6 +127,8 @@ const AdminDashboard = () => {
       <ErrorBoundary name="Stat Cards"><DashboardStatCards stats={stats} kpis={kpis} reliabilitySummary={reliabilitySummary} dateRange={dateRange} statsLoading={statsLoading} advancedLoading={advancedLoading} /></ErrorBoundary>
 
       <ErrorBoundary name="Distribution Analytics"><DistribAnalyticsCards data={distribAnalytics} /></ErrorBoundary>
+
+      <ErrorBoundary name="Sub-Distributor Breakdown"><SubDistributorBreakdown data={distribAnalytics} /></ErrorBoundary>
 
       <ErrorBoundary name="Hierarchy Selector">
         <HierarchySelector onSelect={handleHierarchySelect} selectedUserId={selectedUser?.id} />
