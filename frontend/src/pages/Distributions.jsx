@@ -7,6 +7,8 @@ import Modal from '../components/ui/Modal';
 import Card from '../components/ui/Card';
 import { distributionsAPI } from '../services/api';
 import DateRangeFilter, { buildDateParams } from '../components/ui/DateRangeFilter';
+import DownloadDistributionReportButton from '../components/ui/DownloadDistributionReportButton';
+import Pagination from '../components/ui/Pagination';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,7 +16,7 @@ import { distributionKeys } from '../hooks';
 import { Plus, Eye, Truck, CheckCircle, Loader2, AlertTriangle, PackageCheck, XCircle, Layers3, Factory, Upload, Download, Search } from 'lucide-react';
 
 const TABLE_PAGE_SIZE = 10;
-const ALL_DISTRIBUTIONS_PAGE_SIZE = 100000;
+const EXPORT_PAGE_SIZE = 1000;
 
 const SEARCH_BY_OPTIONS = [
   { value: 'all', label: 'All Fields' },
@@ -28,6 +30,12 @@ const SEARCH_BY_OPTIONS = [
 ];
 
 const STATUS_CARD_CONFIG = ['pending_receipt', 'approved', 'disputed'];
+
+const SOURCE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Sources' },
+  { value: 'pdic', label: 'PDIC Only' },
+  { value: 'non_pdic', label: 'Non-PDIC' },
+];
 
 const toDisplayLabel = (value, fallback = 'Unknown') => {
   if (!value) return fallback;
@@ -53,6 +61,7 @@ const Distributions = () => {
   const { showToast } = useNotifications();
   const [distributions, setDistributions] = useState([]);
   const [tableTotalCount, setTableTotalCount] = useState(0);
+  const [tablePage, setTablePage] = useState(1);
   const [statusCounts, setStatusCounts] = useState({ pending_receipt: 0, approved: 0, disputed: 0 });
   const [pendingReceiptForMeCount, setPendingReceiptForMeCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -67,18 +76,25 @@ const Distributions = () => {
   const [disputeReturnTarget, setDisputeReturnTarget] = useState(null);
   const [disputeReturnSubmitting, setDisputeReturnSubmitting] = useState(false);
   const [dateRange, setDateRange] = useState({ range: 'all', startDate: null, endDate: null });
+  const [sourceFilter, setSourceFilter] = useState(() =>
+    user?.role === 'pdic_staff' ? 'pdic' : 'all'
+  );
   const [searchBy, setSearchBy] = useState('all');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState({ by: 'all', query: '' });
   const queryVersionRef = useRef(0);
+  const tableRequestIdRef = useRef(0);
   const summaryRequestIdRef = useRef(0);
 
-  const buildDistributionParams = () => {
+  const buildDistributionParams = (page = tablePage, pageSize = TABLE_PAGE_SIZE) => {
     const params = {
-      page: 1,
-      page_size: ALL_DISTRIBUTIONS_PAGE_SIZE,
+      page,
+      page_size: pageSize,
       ...buildDateParams(dateRange),
     };
+    if (sourceFilter && sourceFilter !== 'all') {
+      params.source = sourceFilter;
+    }
     if (appliedSearch.query) {
       params.search = appliedSearch.query;
       if (appliedSearch.by && appliedSearch.by !== 'all') {
