@@ -104,7 +104,26 @@ const Distributions = () => {
     return params;
   };
 
-  const getExportRows = async () => distributions;
+  const getExportRows = async () => {
+    let page = 1;
+    let collected = [];
+    let total = 0;
+
+    while (true) {
+      const response = await distributionsAPI.getDistributions(buildDistributionParams(page, EXPORT_PAGE_SIZE));
+      const rows = Array.isArray(response?.data) ? response.data : [];
+      total = Number(response?.pagination?.total || rows.length);
+      collected = collected.concat(rows);
+
+      if (!rows.length || collected.length >= total) {
+        break;
+      }
+
+      page += 1;
+    }
+
+    return collected;
+  };
 
   const buildDistributionCountParams = (status) => {
     const params = {
@@ -113,6 +132,9 @@ const Distributions = () => {
       status,
       ...buildDateParams(dateRange),
     };
+    if (sourceFilter && sourceFilter !== 'all') {
+      params.source = sourceFilter;
+    }
     if (appliedSearch.query) {
       params.search = appliedSearch.query;
       if (appliedSearch.by && appliedSearch.by !== 'all') {
@@ -165,23 +187,27 @@ const Distributions = () => {
     }
   };
 
-  const loadDistributions = async () => {
-    const queryVersion = queryVersionRef.current;
+  const loadDistributions = async (page = 1) => {
+    const requestId = ++tableRequestIdRef.current;
     setLoading(true);
     try {
-      const response = await distributionsAPI.getDistributions(buildDistributionParams());
-      if (queryVersion !== queryVersionRef.current) return;
+      const response = await distributionsAPI.getDistributions(buildDistributionParams(page));
+      if (requestId !== tableRequestIdRef.current) return;
 
       const rows = Array.isArray(response?.data) ? response.data : [];
       const total = Number(response?.pagination?.total || rows.length);
 
       setDistributions(rows);
       setTableTotalCount(total);
+      setTablePage(page);
     } catch (error) {
+      if (requestId !== tableRequestIdRef.current) return;
       console.error('Failed to fetch distributions:', error);
       showToast('Failed to load distributions', 'error');
     } finally {
-      setLoading(false);
+      if (requestId === tableRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -189,10 +215,11 @@ const Distributions = () => {
     queryVersionRef.current += 1;
     setDistributions([]);
     setTableTotalCount(0);
+    setTablePage(1);
     setStatusCounts({ pending_receipt: 0, approved: 0, disputed: 0 });
     setPendingReceiptForMeCount(0);
     await Promise.all([
-      loadDistributions(),
+      loadDistributions(1),
       loadDistributionStatusCounts(),
       loadPendingReceiptForMeCount(),
     ]);
@@ -207,6 +234,11 @@ const Distributions = () => {
     setSearchBy('all');
     setSearchInput('');
     setAppliedSearch({ by: 'all', query: '' });
+  };
+
+  const handleTablePageChange = (nextPage) => {
+    if (nextPage === tablePage) return;
+    loadDistributions(nextPage);
   };
 
   const fetchDistributionSummary = async (requestId) => {
@@ -237,7 +269,7 @@ const Distributions = () => {
 
   useEffect(() => {
     resetAndLoadDistributions();
-  }, [appliedSearch, user?.id, dateRange]);
+  }, [appliedSearch, user?.id, dateRange, sourceFilter]);
 
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -281,6 +313,7 @@ const Distributions = () => {
   };
 
   const canCreate = ['super_admin', 'manager', 'pdic_staff', 'sub_distributor', 'cluster', 'operator'].includes(user?.role);
+  const canDownloadDistributionReport = ['super_admin', 'manager', 'md_director', 'pdic_staff'].includes(user?.role);
   const isSubDistributionManager = user?.role === 'sub_distribution_manager';
   const canRecipientIdentifierDownload =
     (
