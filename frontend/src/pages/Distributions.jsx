@@ -473,19 +473,42 @@ const Distributions = () => {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-800">Distributions</h1>
           <p className="text-gray-500 mt-1">Manage device distributions across the chain</p>
         </div>
-        {canCreate && (
+        {(canCreate || canDownloadDistributionReport) && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <Link to="/distributions/bulk-upload">
-              <Button variant="outline" icon={Upload} className="w-full sm:w-auto justify-center">Bulk Upload</Button>
-            </Link>
-            <Link to="/distributions/create">
-              <Button icon={Plus} className="w-full sm:w-auto justify-center">Create Distribution</Button>
-            </Link>
+            {canDownloadDistributionReport && <DownloadDistributionReportButton />}
+            {canCreate && (
+              <>
+                <Link to="/distributions/bulk-upload">
+                  <Button variant="outline" icon={Upload} className="w-full sm:w-auto justify-center">Bulk Upload</Button>
+                </Link>
+                <Link to="/distributions/create">
+                  <Button icon={Plus} className="w-full sm:w-auto justify-center">Create Distribution</Button>
+                </Link>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="distribution-source-filter"
+            className="text-sm font-medium text-gray-600 whitespace-nowrap"
+          >
+            Source
+          </label>
+          <select
+            id="distribution-source-filter"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            {SOURCE_FILTER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </div>
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 
