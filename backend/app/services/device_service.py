@@ -895,14 +895,17 @@ async def _get_hierarchy_stats(session, user_id: str, user_role: str) -> Dict[st
     subordinate_count = 0
     if user_role == "sub_distributor":
         ct_q = text("""
+            WITH RECURSIVE descendants AS (
+                SELECT id, role FROM users WHERE parent_id = :uid
+                UNION ALL
+                SELECT u.id, u.role FROM users u
+                INNER JOIN descendants d ON u.parent_id = d.id
+            )
             SELECT COUNT(*) FROM devices d
-            JOIN users u ON d.current_holder_id = u.id
-            WHERE (u.parent_id = :uid AND u.role = 'cluster')
-               OR (u.role = 'operator' AND u.parent_id IN (
-                   SELECT id FROM users WHERE parent_id = :uid2 AND role = 'cluster'
-               ))
+            JOIN descendants s ON d.current_holder_id = s.id
+            WHERE s.role IN ('cluster', 'operator')
         """)
-        subordinate_count = (await session.execute(ct_q, {"uid": uid, "uid2": uid})).scalar()
+        subordinate_count = (await session.execute(ct_q, {"uid": uid})).scalar()
     elif user_role == "sub_distribution_manager":
         mgr_q2 = text("SELECT parent_id FROM users WHERE id = :uid")
         mgr_row2 = (await session.execute(mgr_q2, {"uid": uid})).mappings().first()
@@ -1007,9 +1010,15 @@ async def get_user_device_overview(user_id: str, user_role: str, limit: int = 10
 
         if user_role == "sub_distributor":
             cluster_q = text("""
+                WITH RECURSIVE descendants AS (
+                    SELECT id, role FROM users WHERE parent_id = :uid
+                    UNION ALL
+                    SELECT u.id, u.role FROM users u
+                    INNER JOIN descendants d ON u.parent_id = d.id
+                )
                 SELECT d.* FROM devices d
-                JOIN users u ON d.current_holder_id = u.id
-                WHERE u.parent_id = :uid AND u.role = 'cluster'
+                JOIN descendants s ON d.current_holder_id = s.id
+                WHERE s.role = 'cluster'
                 ORDER BY d.updated_at DESC LIMIT :lim
             """)
             cluster_rows = (await session.execute(cluster_q, {"uid": uid, "lim": limit})).mappings().all()
@@ -1017,10 +1026,15 @@ async def get_user_device_overview(user_id: str, user_role: str, limit: int = 10
             cluster_device_ids = {str(d["id"]) for d in cluster_devices}
 
             operator_q = text("""
+                WITH RECURSIVE descendants AS (
+                    SELECT id, role FROM users WHERE parent_id = :uid
+                    UNION ALL
+                    SELECT u.id, u.role FROM users u
+                    INNER JOIN descendants d ON u.parent_id = d.id
+                )
                 SELECT d.* FROM devices d
-                JOIN users op ON d.current_holder_id = op.id
-                JOIN users cl ON op.parent_id = cl.id
-                WHERE cl.parent_id = :uid AND op.role = 'operator'
+                JOIN descendants s ON d.current_holder_id = s.id
+                WHERE s.role = 'operator'
                 ORDER BY d.updated_at DESC LIMIT :lim
             """)
             operator_rows = (await session.execute(operator_q, {"uid": uid, "lim": limit})).mappings().all()
@@ -1028,16 +1042,20 @@ async def get_user_device_overview(user_id: str, user_role: str, limit: int = 10
             operator_device_ids = {str(d["id"]) for d in operator_devices}
 
             defective_sub_q = text("""
+                WITH RECURSIVE descendants AS (
+                    SELECT id, role FROM users WHERE parent_id = :uid
+                    UNION ALL
+                    SELECT u.id, u.role FROM users u
+                    INNER JOIN descendants d ON u.parent_id = d.id
+                )
                 SELECT DISTINCT d.* FROM devices d
                 JOIN defects def ON def.device_id = CAST(d.id AS CHAR)
-                JOIN users op ON def.reported_by = op.id
-                LEFT JOIN users cl ON op.parent_id = cl.id
-                WHERE ((op.role = 'operator' AND cl.parent_id = :uid)
-                  OR (op.role = 'cluster' AND op.parent_id = :uid2))
+                JOIN descendants s ON def.reported_by = s.id
+                WHERE s.role IN ('operator', 'cluster')
                 AND d.status = 'defective'
                 LIMIT :lim
             """)
-            def_sub_rows = (await session.execute(defective_sub_q, {"uid": uid, "uid2": uid, "lim": limit})).mappings().all()
+            def_sub_rows = (await session.execute(defective_sub_q, {"uid": uid, "lim": limit})).mappings().all()
 
             all_sub_ids = cluster_device_ids | operator_device_ids
             for r in def_sub_rows:
@@ -1171,11 +1189,12 @@ async def _build_scope_id_sets(session, user_id: str, user_role: str) -> tuple:
 
     if user_role == "sub_distributor":
         chain_ids = list((await session.execute(text(
-            "SELECT id FROM users WHERE parent_id = :uid AND role = 'cluster' "
-            "UNION "
-            "SELECT op.id FROM users op "
-            "INNER JOIN users cl ON op.parent_id = cl.id "
-            "WHERE cl.parent_id = :uid AND op.role = 'operator'"
+            "WITH RECURSIVE descendants AS ("
+            "  SELECT id FROM users WHERE parent_id = :uid"
+            "  UNION ALL"
+            "  SELECT u.id FROM users u "
+            "  INNER JOIN descendants d ON u.parent_id = d.id"
+            ") SELECT id FROM descendants"
         ), {"uid": uid})).scalars().all())
     elif user_role == "sub_distribution_manager":
         mgr_row = (await session.execute(

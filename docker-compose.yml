@@ -43,7 +43,7 @@ services:
       start_period: 300s
     networks:
       dms_net:
-        ipv4_address: 172.20.0.2
+        ipv4_address: 172.21.0.2
 
   backend:
     build:
@@ -51,6 +51,10 @@ services:
       dockerfile: Dockerfile
     container_name: dms-backend
     restart: unless-stopped
+    # Run as UID/GID 1000 so the container can write to the bind-mounted
+    # backend/ folders (host dirs must be owned by 1000:1000 — see DEPLOYMENT.md
+    # §2.2: `sudo chown -R 1000:1000 backend`).
+    user: "1000:1000"
     deploy:
       resources:
         limits:
@@ -111,7 +115,7 @@ services:
       - /tmp
     networks:
       dms_net:
-        ipv4_address: 172.20.0.3
+        ipv4_address: 172.21.0.3
 
   frontend:
     build:
@@ -149,7 +153,7 @@ services:
       - /var/log/nginx:uid=101,gid=101,mode=0755
     networks:
       dms_net:
-        ipv4_address: 172.20.0.4
+        ipv4_address: 172.21.0.4
 
   reverse-proxy:
     image: nginx:1.27-alpine
@@ -181,7 +185,7 @@ services:
       - ./nginx/certs:/etc/nginx/certs:ro
     networks:
       dms_net:
-        ipv4_address: 172.20.0.5
+        ipv4_address: 172.21.0.5
 
   prometheus:
     image: prom/prometheus:v2.55.0
@@ -214,7 +218,7 @@ services:
       - "9090"
     networks:
       dms_net:
-        ipv4_address: 172.20.0.10
+        ipv4_address: 172.21.0.10
 
   grafana:
     image: grafana/grafana:11.3.0
@@ -253,7 +257,7 @@ services:
       start_period: 60s
     networks:
       dms_net:
-        ipv4_address: 172.20.0.11
+        ipv4_address: 172.21.0.11
 
 volumes:
   mysql_data:
@@ -265,4 +269,4 @@ networks:
     ipam:
       driver: default
       config:
-        - subnet: 172.20.0.0/16
+        - subnet: 172.21.0.0/16

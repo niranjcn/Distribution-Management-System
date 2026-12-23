@@ -17,6 +17,7 @@ from .helpers import (
     _get_user_status_split_by_role,
 )
 from .kpi import get_system_alerts
+from app.services import distribution_report_service
 
 
 async def get_advanced_dashboard_metrics(user: Dict[str, Any],
@@ -516,147 +517,10 @@ async def get_distribution_device_analytics(start_date: Optional[str] = None,
 
 async def _compute_distribution_device_analytics(start_date: Optional[str] = None,
                                                  end_date: Optional[str] = None) -> Dict[str, Any]:
-    async with async_session_factory() as session:
-        base_cond = "status IN ('distributed', 'in_use')"
-        dd_params = {}
-        date_filter = _build_named_date_filter(dd_params, start_date, end_date)
-        date_cond = f"{base_cond} AND {date_filter}" if date_filter != "1=1" else base_cond
+    """Delegate to the sub-distributor report aggregation.
 
-        result = await session.execute(
-            text(f"""SELECT
-                   COALESCE(NULLIF(TRIM(device_type), ''), 'Unknown') AS device_type,
-                   COUNT(*) AS total
-               FROM devices
-               WHERE {date_cond}
-               GROUP BY COALESCE(NULLIF(TRIM(device_type), ''), 'Unknown')
-               ORDER BY total DESC"""),
-            dd_params
-        )
-        sent_by_type_rows = result.mappings().all()
-
-        # total_sent is the sum of the per-type GROUP BY above; a separate
-        # COUNT(*) would re-scan the same filtered rows.
-        total_sent = sum(int(row["total"]) for row in sent_by_type_rows)
-
-        result = await session.execute(
-            text("""SELECT
-                   COALESCE(NULLIF(TRIM(device_type), ''), 'Unknown') AS device_type,
-                   COUNT(*) AS total
-               FROM devices
-               WHERE status = 'available'
-               GROUP BY COALESCE(NULLIF(TRIM(device_type), ''), 'Unknown')
-               ORDER BY total DESC""")
-        )
-        remaining_by_type_rows = result.mappings().all()
-
-        # remaining_available is the sum of the per-type GROUP BY above; a
-        # separate COUNT(*) would re-scan the same available-only rows.
-        remaining_available = sum(int(row["total"]) for row in remaining_by_type_rows)
-
-        result = await session.execute(
-            text(f"""SELECT
-                   COALESCE(NULLIF(TRIM(manufacturer), ''), 'Unknown') AS manufacturer,
-                   COUNT(*) AS total
-               FROM devices
-               WHERE {date_cond}
-               GROUP BY COALESCE(NULLIF(TRIM(manufacturer), ''), 'Unknown')
-               ORDER BY total DESC"""),
-            dd_params
-        )
-        by_manufacturer_rows = result.mappings().all()
-
-        per_holder_cond = date_cond.replace("status IN ('distributed', 'in_use')", "d.status IN ('distributed', 'in_use')")
-        per_holder_cond = per_holder_cond.replace("created_at", "d.created_at")
-        result = await session.execute(
-            text(f"""SELECT
-                   d.current_holder_id AS holder_id,
-                   COALESCE(NULLIF(TRIM(d.current_holder_name), ''), 'Unknown') AS holder_name,
-                   COALESCE(NULLIF(TRIM(d.device_type), ''), 'Unknown') AS device_type,
-                   COUNT(*) AS total
-               FROM devices d
-                INNER JOIN users u ON d.current_holder_id = u.id AND u.role = 'sub_distributor'
-                WHERE {per_holder_cond}
-                AND d.current_holder_id IS NOT NULL
-                GROUP BY
-                    d.current_holder_id,
-                    COALESCE(NULLIF(TRIM(d.current_holder_name), ''), 'Unknown'),
-                    COALESCE(NULLIF(TRIM(d.device_type), ''), 'Unknown')
-                ORDER BY holder_name, device_type"""),
-            dd_params
-        )
-        per_holder_rows = result.mappings().all()
-
-        result = await session.execute(
-            text("""SELECT
-                   d.current_holder_id AS holder_id,
-                   COALESCE(NULLIF(TRIM(d.current_holder_name), ''), 'Unknown') AS holder_name,
-                   COUNT(*) AS total
-               FROM devices d
-                INNER JOIN users u ON d.current_holder_id = u.id AND u.role = 'sub_distributor'
-                WHERE d.status = 'available'
-               AND d.current_holder_id IS NOT NULL
-               GROUP BY
-                   d.current_holder_id,
-                   COALESCE(NULLIF(TRIM(d.current_holder_name), ''), 'Unknown')
-               ORDER BY total DESC""")
-        )
-        per_holder_available_rows = result.mappings().all()
-
-    remaining_by_type: Dict[str, int] = {
-        row["device_type"]: int(row["total"]) for row in remaining_by_type_rows
-    }
-    sent_by_type = [
-        {
-            "device_type": row["device_type"],
-            "sent": int(row["total"]),
-            "remaining": remaining_by_type.get(row["device_type"], 0),
-        }
-        for row in sent_by_type_rows
-    ]
-
-    by_manufacturer = [
-        {"manufacturer": row["manufacturer"], "total": int(row["total"])}
-        for row in by_manufacturer_rows
-    ]
-
-    holder_map: Dict[str, Dict[str, Any]] = {}
-    for row in per_holder_rows:
-        hid = row["holder_id"]
-        if hid not in holder_map:
-            holder_map[hid] = {
-                "holder_id": hid,
-                "holder_name": row["holder_name"],
-                "total_sent": 0,
-                "by_type": {},
-            }
-        count = int(row["total"])
-        holder_map[hid]["total_sent"] += count
-        holder_map[hid]["by_type"][row["device_type"]] = (
-            holder_map[hid]["by_type"].get(row["device_type"], 0) + count
-        )
-
-    available_map: Dict[str, int] = {}
-    for row in per_holder_available_rows:
-        available_map[row["holder_id"]] = int(row["total"])
-
-    per_holder = []
-    for hid, payload in holder_map.items():
-        per_holder.append({
-            "holder_id": hid,
-            "holder_name": payload["holder_name"],
-            "total_sent": payload["total_sent"],
-            "remaining_available": available_map.get(hid, 0),
-            "type_breakdown": [
-                {"device_type": dt, "count": c}
-                for dt, c in sorted(payload["by_type"].items(), key=lambda x: x[1], reverse=True)
-            ],
-        })
-    per_holder.sort(key=lambda x: x["total_sent"], reverse=True)
-
-    return {
-        "total_sent_to_distribution": total_sent,
-        "remaining_available_devices": remaining_available,
-        "sent_by_type": sent_by_type,
-        "by_manufacturer": by_manufacturer,
-        "per_holder_breakdown": per_holder,
-    }
+    The dashboard consumes the exact same numbers as the Excel report, so
+    "Sent" includes both confirmed receipts and distributions that are
+    still awaiting confirmation.
+    """
+    return await distribution_report_service.get_distribution_report_data(start_date, end_date)

@@ -7,6 +7,8 @@ import Modal from '../components/ui/Modal';
 import Card from '../components/ui/Card';
 import { distributionsAPI } from '../services/api';
 import DateRangeFilter, { buildDateParams } from '../components/ui/DateRangeFilter';
+import DownloadDistributionReportButton from '../components/ui/DownloadDistributionReportButton';
+import Pagination from '../components/ui/Pagination';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,7 +16,7 @@ import { distributionKeys } from '../hooks';
 import { Plus, Eye, Truck, CheckCircle, Loader2, AlertTriangle, PackageCheck, XCircle, Layers3, Factory, Upload, Download, Search } from 'lucide-react';
 
 const TABLE_PAGE_SIZE = 10;
-const ALL_DISTRIBUTIONS_PAGE_SIZE = 100000;
+const EXPORT_PAGE_SIZE = 1000;
 
 const SEARCH_BY_OPTIONS = [
   { value: 'all', label: 'All Fields' },
@@ -28,6 +30,12 @@ const SEARCH_BY_OPTIONS = [
 ];
 
 const STATUS_CARD_CONFIG = ['pending_receipt', 'approved', 'disputed'];
+
+const SOURCE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Sources' },
+  { value: 'pdic', label: 'PDIC Only' },
+  { value: 'non_pdic', label: 'Non-PDIC' },
+];
 
 const toDisplayLabel = (value, fallback = 'Unknown') => {
   if (!value) return fallback;
@@ -53,6 +61,7 @@ const Distributions = () => {
   const { showToast } = useNotifications();
   const [distributions, setDistributions] = useState([]);
   const [tableTotalCount, setTableTotalCount] = useState(0);
+  const [tablePage, setTablePage] = useState(1);
   const [statusCounts, setStatusCounts] = useState({ pending_receipt: 0, approved: 0, disputed: 0 });
   const [pendingReceiptForMeCount, setPendingReceiptForMeCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -67,18 +76,25 @@ const Distributions = () => {
   const [disputeReturnTarget, setDisputeReturnTarget] = useState(null);
   const [disputeReturnSubmitting, setDisputeReturnSubmitting] = useState(false);
   const [dateRange, setDateRange] = useState({ range: 'all', startDate: null, endDate: null });
+  const [sourceFilter, setSourceFilter] = useState(() =>
+    user?.role === 'pdic_staff' ? 'pdic' : 'all'
+  );
   const [searchBy, setSearchBy] = useState('all');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState({ by: 'all', query: '' });
   const queryVersionRef = useRef(0);
+  const tableRequestIdRef = useRef(0);
   const summaryRequestIdRef = useRef(0);
 
-  const buildDistributionParams = () => {
+  const buildDistributionParams = (page = tablePage, pageSize = TABLE_PAGE_SIZE) => {
     const params = {
-      page: 1,
-      page_size: ALL_DISTRIBUTIONS_PAGE_SIZE,
+      page,
+      page_size: pageSize,
       ...buildDateParams(dateRange),
     };
+    if (sourceFilter && sourceFilter !== 'all') {
+      params.source = sourceFilter;
+    }
     if (appliedSearch.query) {
       params.search = appliedSearch.query;
       if (appliedSearch.by && appliedSearch.by !== 'all') {
@@ -88,7 +104,26 @@ const Distributions = () => {
     return params;
   };
 
-  const getExportRows = async () => distributions;
+  const getExportRows = async () => {
+    let page = 1;
+    let collected = [];
+    let total = 0;
+
+    while (true) {
+      const response = await distributionsAPI.getDistributions(buildDistributionParams(page, EXPORT_PAGE_SIZE));
+      const rows = Array.isArray(response?.data) ? response.data : [];
+      total = Number(response?.pagination?.total || rows.length);
+      collected = collected.concat(rows);
+
+      if (!rows.length || collected.length >= total) {
+        break;
+      }
+
+      page += 1;
+    }
+
+    return collected;
+  };
 
   const buildDistributionCountParams = (status) => {
     const params = {
@@ -97,6 +132,9 @@ const Distributions = () => {
       status,
       ...buildDateParams(dateRange),
     };
+    if (sourceFilter && sourceFilter !== 'all') {
+      params.source = sourceFilter;
+    }
     if (appliedSearch.query) {
       params.search = appliedSearch.query;
       if (appliedSearch.by && appliedSearch.by !== 'all') {
@@ -149,23 +187,27 @@ const Distributions = () => {
     }
   };
 
-  const loadDistributions = async () => {
-    const queryVersion = queryVersionRef.current;
+  const loadDistributions = async (page = 1) => {
+    const requestId = ++tableRequestIdRef.current;
     setLoading(true);
     try {
-      const response = await distributionsAPI.getDistributions(buildDistributionParams());
-      if (queryVersion !== queryVersionRef.current) return;
+      const response = await distributionsAPI.getDistributions(buildDistributionParams(page));
+      if (requestId !== tableRequestIdRef.current) return;
 
       const rows = Array.isArray(response?.data) ? response.data : [];
       const total = Number(response?.pagination?.total || rows.length);
 
       setDistributions(rows);
       setTableTotalCount(total);
+      setTablePage(page);
     } catch (error) {
+      if (requestId !== tableRequestIdRef.current) return;
       console.error('Failed to fetch distributions:', error);
       showToast('Failed to load distributions', 'error');
     } finally {
-      setLoading(false);
+      if (requestId === tableRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -173,10 +215,11 @@ const Distributions = () => {
     queryVersionRef.current += 1;
     setDistributions([]);
     setTableTotalCount(0);
+    setTablePage(1);
     setStatusCounts({ pending_receipt: 0, approved: 0, disputed: 0 });
     setPendingReceiptForMeCount(0);
     await Promise.all([
-      loadDistributions(),
+      loadDistributions(1),
       loadDistributionStatusCounts(),
       loadPendingReceiptForMeCount(),
     ]);
@@ -191,6 +234,11 @@ const Distributions = () => {
     setSearchBy('all');
     setSearchInput('');
     setAppliedSearch({ by: 'all', query: '' });
+  };
+
+  const handleTablePageChange = (nextPage) => {
+    if (nextPage === tablePage) return;
+    loadDistributions(nextPage);
   };
 
   const fetchDistributionSummary = async (requestId) => {
@@ -221,7 +269,7 @@ const Distributions = () => {
 
   useEffect(() => {
     resetAndLoadDistributions();
-  }, [appliedSearch, user?.id, dateRange]);
+  }, [appliedSearch, user?.id, dateRange, sourceFilter]);
 
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -265,6 +313,7 @@ const Distributions = () => {
   };
 
   const canCreate = ['super_admin', 'manager', 'pdic_staff', 'sub_distributor', 'cluster', 'operator'].includes(user?.role);
+  const canDownloadDistributionReport = ['super_admin', 'manager', 'md_director', 'pdic_staff'].includes(user?.role);
   const isSubDistributionManager = user?.role === 'sub_distribution_manager';
   const canRecipientIdentifierDownload =
     (
@@ -424,19 +473,42 @@ const Distributions = () => {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-800">Distributions</h1>
           <p className="text-gray-500 mt-1">Manage device distributions across the chain</p>
         </div>
-        {canCreate && (
+        {(canCreate || canDownloadDistributionReport) && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <Link to="/distributions/bulk-upload">
-              <Button variant="outline" icon={Upload} className="w-full sm:w-auto justify-center">Bulk Upload</Button>
-            </Link>
-            <Link to="/distributions/create">
-              <Button icon={Plus} className="w-full sm:w-auto justify-center">Create Distribution</Button>
-            </Link>
+            {canDownloadDistributionReport && <DownloadDistributionReportButton />}
+            {canCreate && (
+              <>
+                <Link to="/distributions/bulk-upload">
+                  <Button variant="outline" icon={Upload} className="w-full sm:w-auto justify-center">Bulk Upload</Button>
+                </Link>
+                <Link to="/distributions/create">
+                  <Button icon={Plus} className="w-full sm:w-auto justify-center">Create Distribution</Button>
+                </Link>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="distribution-source-filter"
+            className="text-sm font-medium text-gray-600 whitespace-nowrap"
+          >
+            Source
+          </label>
+          <select
+            id="distribution-source-filter"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            {SOURCE_FILTER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </div>
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 
@@ -565,6 +637,15 @@ const Distributions = () => {
             setSelectedDist(row);
             setShowModal(true);
           }}
+        />
+      )}
+
+      {!loading && (
+        <Pagination
+          page={tablePage}
+          totalItems={tableTotalCount}
+          pageSize={TABLE_PAGE_SIZE}
+          onPageChange={handleTablePageChange}
         />
       )}
 

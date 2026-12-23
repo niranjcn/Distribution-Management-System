@@ -1,10 +1,11 @@
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, status, Depends, Query, Response, UploadFile, File
-from app.services import report_service, dashboard_service
+from app.services import report_service, dashboard_service, distribution_report_service
 from app.services.backup_vault_service import (
     list_vault_documents,
     upload_vault_document,
@@ -369,6 +370,57 @@ async def download_returns_defects_backup(
         )
     except HTTPException:
         raise
+    except Exception as e:
+        logger.exception("Unhandled route exception")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal error occurred. Please try again later."
+        )
+
+
+@router.get("/distribution-excel", summary="Download sub-distributor device report as Excel")
+async def download_distribution_excel(
+    start_date: str = Query(None),
+    end_date: str = Query(None),
+    sub_distributor_id: Optional[int] = Query(None, ge=1),
+    current_user: dict = Depends(require_admin_or_manager_or_md_or_staff)
+):
+    """Download the sub-distributor device report as an Excel workbook."""
+    try:
+        if start_date and end_date and str(start_date)[:10] > str(end_date)[:10]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="start_date must be before or equal to end_date"
+            )
+        actor_name = current_user.get("name") or current_user.get("email") or "User"
+        export_data = await distribution_report_service.get_distribution_report_export(
+            start_date=start_date,
+            end_date=end_date,
+            generated_by=actor_name,
+            sub_distributor_id=sub_distributor_id,
+        )
+        sub_suffix = (
+            f" for sub-distributor {sub_distributor_id}" if sub_distributor_id else ""
+        )
+        await log_business_activity(
+            user=current_user,
+            path="/activity/reports/distribution-excel",
+            description=f"{actor_name} downloaded sub-distributor device report{sub_suffix}",
+        )
+        return Response(
+            content=export_data["content"],
+            media_type=export_data["media_type"],
+            headers={
+                "Content-Disposition": f"attachment; filename={export_data['filename']}"
+            },
+        )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        )
     except Exception as e:
         logger.exception("Unhandled route exception")
         raise HTTPException(

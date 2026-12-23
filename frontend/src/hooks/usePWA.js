@@ -1,23 +1,48 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
 let _deferredPrompt = null;
+const _installListeners = new Set();
+
+const notifyInstallState = () => {
+  const isInstallable = Boolean(_deferredPrompt);
+  _installListeners.forEach((listener) => listener(isInstallable));
+};
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    _deferredPrompt = event;
+    notifyInstallState();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    _deferredPrompt = null;
+    notifyInstallState();
+  });
+}
 
 export function usePWA() {
-  const [installable, setInstallable] = useState(false);
+  const [installable, setInstallable] = useState(() => Boolean(_deferredPrompt));
   const [installed, setInstalled] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [registrationError, setRegistrationError] = useState(null);
   const waitingSwRef = useRef(null);
 
   const promptInstall = useCallback(async () => {
-    if (!_deferredPrompt) return;
-    _deferredPrompt.prompt();
-    const result = await _deferredPrompt.userChoice;
-    if (result.outcome === 'accepted') {
-      setInstalled(true);
-    }
+    const promptEvent = _deferredPrompt;
+    if (!promptEvent) return null;
     _deferredPrompt = null;
-    setInstallable(false);
+    notifyInstallState();
+    try {
+      promptEvent.prompt();
+      const result = await promptEvent.userChoice;
+      if (result.outcome === 'accepted') {
+        setInstalled(true);
+      }
+      return result;
+    } catch {
+      return null;
+    }
   }, []);
 
   const dismissUpdate = useCallback(() => {
@@ -35,11 +60,8 @@ export function usePWA() {
   }, []);
 
   useEffect(() => {
-    const handleBeforeInstall = (e) => {
-      e.preventDefault();
-      _deferredPrompt = e;
-      setInstallable(true);
-    };
+    _installListeners.add(setInstallable);
+    setInstallable(Boolean(_deferredPrompt));
 
     const handleAppInstalled = () => {
       setInstalled(true);
@@ -56,13 +78,12 @@ export function usePWA() {
       setRegistrationError(err?.message || 'Service worker registration failed');
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('sw-updated', handleSWUpdated);
     window.addEventListener('sw-registration-error', handleSWRegistrationError);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      _installListeners.delete(setInstallable);
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('sw-updated', handleSWUpdated);
       window.removeEventListener('sw-registration-error', handleSWRegistrationError);
