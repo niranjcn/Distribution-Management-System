@@ -640,6 +640,15 @@ const Distributions = () => {
         />
       )}
 
+      {!loading && (
+        <Pagination
+          page={tablePage}
+          totalItems={tableTotalCount}
+          pageSize={TABLE_PAGE_SIZE}
+          onPageChange={handleTablePageChange}
+        />
+      )}
+
       {/* View Distribution Modal */}
       <Modal
         isOpen={showModal}
